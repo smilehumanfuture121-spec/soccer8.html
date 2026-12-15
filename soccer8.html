@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>8人制サッカー作戦ボード</title>
-<meta name="claude:search" content="8人制サッカー用の作戦ボード（タクティクスボード）のWebアプリ。縦向きのピッチ上で自チームと相手チームの選手やボールをドラッグで動かし、パス・ラン・フリーハンドの線を書き込める。フォーメーションのプリセット、背番号と名前の編集、シーンの保存と連続再生ができる。深い芝生の緑に白いラインのピッチが画面の中心。">
+<meta name="claude:search" content="8人制サッカー用の作戦ボード（タクティクスボード）のWebアプリ。縦向きのピッチ上で自チームと相手チームの選手やボールをドラッグで動かし、パス・ラン・フリーハンドの線を書き込める。フォーメーションのプリセット、背番号と名前の編集、シーンの保存と連続再生ができ、作戦をまるごと共有リンクや作戦コードにして他の人に送れる。深い芝生の緑に白いラインのピッチが画面の中心。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -84,6 +84,10 @@ input[type=color]{width:44px;height:44px;border:0;padding:0;background:none;bord
 .pri{background:var(--acc);color:#1a1a1a}
 .btns button:not(.pri){background:var(--bg)}
 .note{font-size:13px;color:var(--mute);margin:8px 0 0}
+#lk,#imp{width:100%;font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;color:var(--ink)}
+#lk{min-height:44px;font-size:13px}
+#imp{min-height:70px;resize:vertical}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:14px;color:var(--mute)}
 </style>
 <aside>
   <div class="card">
@@ -105,6 +109,20 @@ input[type=color]{width:44px;height:44px;border:0;padding:0;background:none;bord
       <button id="play">再生</button>
     </div>
     <p class="note">配置と線を順に保存して「再生」すると、選手が次のシーンへ動きます。</p>
+  </div>
+  <div class="card">
+    <h2>共有</h2>
+    <input type="text" id="lk" readonly aria-label="共有リンク">
+    <div class="btns">
+      <button id="cp" class="pri">共有リンクをコピー</button>
+      <button id="snd" hidden>送る</button>
+    </div>
+    <p class="note" id="ln">配置・線・シーンがすべてリンクに入ります。開いた人は同じ作戦を再生できます。</p>
+    <details>
+      <summary>作戦コードで読み込む</summary>
+      <textarea id="imp" placeholder="共有リンクまたは作戦コードを貼り付け"></textarea>
+      <div class="btns"><button id="ld">読み込む</button><button id="cc">作戦コードをコピー</button></div>
+    </details>
   </div>
   <div class="card">
     <div class="btns"><button id="reset">配置をリセット</button></div>
@@ -137,9 +155,68 @@ const mk=(team,form)=>Array.from({length:8},(_,i)=>({id:team+i,team,gk:i===0,n:S
 const fresh=o=>({hf:'3-3-1',af:'3-3-1',hc:'#e8412c',ac:'#2b6fe0',away:true,...(o||{}),players:null,ball:{x:250,y:340},draws:[]});
 function init(o){const s=fresh(o);s.players=[...mk('h',s.hf),...mk('a',s.af)];return s}
 
-try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.st&&d.st.players){st=d.st;scenes=d.scenes||[]}}catch(e){}
+// 読み込んだデータを安全な形に整える
+const num=v=>{v=+v;return isFinite(v)?Math.round(v):0};
+const hex=(v,d)=>/^#[0-9a-f]{6}$/i.test(v)?v:d;
+const drs=a=>(Array.isArray(a)?a:[]).filter(x=>x&&['pen','pass','run'].includes(x.t)&&Array.isArray(x.p)).slice(0,300)
+  .map(x=>({t:x.t,c:COLS.includes(x.c)?x.c:COLS[0],p:x.p.slice(0,2000).filter(Array.isArray).map(q=>[num(q[0]),num(q[1])])}));
+const bl=b=>({x:num(b&&b.x!=null?b.x:250),y:num(b&&b.y!=null?b.y:340)});
+function clean(d){
+  if(!d||!d.st||!Array.isArray(d.st.players))return null;
+  const s=d.st,b=init(),find=(a,id)=>(Array.isArray(a)?a:[]).find(r=>r&&r.id===id);
+  const o={hf:FORMS[s.hf]?s.hf:'3-3-1',af:FORMS[s.af]?s.af:'3-3-1',hc:hex(s.hc,b.hc),ac:hex(s.ac,b.ac),away:s.away!==false,
+    players:b.players.map(p=>{const q=find(s.players,p.id)||{};return {...p,n:String(q.n!=null?q.n:p.n).slice(0,3),name:String(q.name||'').slice(0,8),x:num(q.x!=null?q.x:p.x),y:num(q.y!=null?q.y:p.y)}}),
+    ball:bl(s.ball),draws:drs(s.draws)};
+  const sc=(Array.isArray(d.scenes)?d.scenes:[]).slice(0,60).filter(Boolean).map(c=>({
+    players:b.players.map(p=>{const q=find(c.players,p.id);return {id:p.id,x:num(q?q.x:p.x),y:num(q?q.y:p.y)}}),ball:bl(c.ball),draws:drs(c.draws)}));
+  return {st:o,scenes:sc};
+}
+try{const d=clean(JSON.parse(localStorage.getItem(KEY)));if(d){st=d.st;scenes=d.scenes}}catch(e){}
 if(!st)st=init();
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({st,scenes}))}catch(e){}};
+let lt;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({st,scenes}))}catch(e){};clearTimeout(lt);lt=setTimeout(upd,300)};
+
+// --- 共有リンク ---
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const unb64=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');const r=atob(s),u=new Uint8Array(r.length);for(let i=0;i<r.length;i++)u[i]=r.charCodeAt(i);return u};
+const pipe=async(u,t)=>new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(t)).arrayBuffer());
+async function enc(o){const u=new TextEncoder().encode(JSON.stringify(o));
+  if(window.CompressionStream){try{return 'z'+b64(await pipe(u,new CompressionStream('deflate-raw')))}catch(e){}}
+  return 'j'+b64(u)}
+async function dec(code){
+  const k=code[0],u=unb64(code.slice(1));
+  const raw=k==='z'?await pipe(u,new DecompressionStream('deflate-raw')):k==='j'?u:null;
+  if(!raw)throw new Error('bad');
+  return clean(JSON.parse(new TextDecoder().decode(raw)))}
+const base=()=>location.href.split('#')[0];
+let code='';
+async function upd(){
+  try{code=await enc({st,scenes});$('#lk').value=base()+'#b='+code;
+    $('#ln').textContent=`配置・線・シーン${scenes.length}個がリンクに入っています（${$('#lk').value.length}文字）。`}catch(e){}
+}
+async function copy(t,ok){
+  try{await navigator.clipboard.writeText(t);msg(ok)}
+  catch(e){const el=$('#lk');el.focus();el.select();msg('コピーできませんでした。リンクを長押しまたは選択してコピーしてください')}
+}
+$('#cp').onclick=()=>copy($('#lk').value,'共有リンクをコピーしました');
+$('#cc').onclick=()=>copy(code,'作戦コードをコピーしました');
+$('#lk').onfocus=e=>e.target.select();
+if(navigator.share){$('#snd').hidden=false;$('#snd').onclick=()=>navigator.share({title:'8人制 作戦ボード',url:$('#lk').value}).catch(()=>{})}
+async function load(text,from){
+  const m=String(text).trim().match(/(?:#b=)?([zj][A-Za-z0-9_-]+)\s*$/);
+  if(!m){msg('リンクまたはコードの形が正しくありません');return false}
+  try{const d=await dec(m[1]);if(!d)throw 0;
+    if(hist)snap();st=d.st;scenes=d.scenes;sel=null;cur=scenes.length?0:-1;if(scenes.length)apply(scenes[0]);all();
+    msg(from+(scenes.length>1?'「再生」で動きを確認できます':''));return true}
+  catch(e){msg('読み込めませんでした。リンクが途中で切れていないか確認してください');return false}
+}
+$('#ld').onclick=async()=>{if(await load($('#imp').value,'作戦を読み込みました。'))$('#imp').value=''};
+async function fromHash(){
+  if(!location.hash.startsWith('#b='))return;
+  const ok=await load(location.hash,'共有された作戦を読み込みました。');
+  if(ok)try{history.replaceState(null,'',base())}catch(e){}
+}
+addEventListener('hashchange',fromHash);
 const snap=()=>{hist.push(JSON.stringify(st));if(hist.length>100)hist.shift()};
 let mt;const msg=t=>{$('#msg').textContent=t;clearTimeout(mt);mt=setTimeout(()=>$('#msg').textContent='',2600)};
 
@@ -292,6 +369,7 @@ function up(){
 svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
 
 all();
+fromHash();
 }
 </script>
 </body>
